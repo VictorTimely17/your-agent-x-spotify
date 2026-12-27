@@ -15,7 +15,8 @@ import {
   splitBackingVocals, localSingingRates,
 } from '../assets/js/lyrics.js';
 import {
-  SCENE_NAMES, PALETTES, paletteFor, contrastInk,
+  SCENE_NAMES, SCENE_LABELS, sceneForLine, lineProgress, safeArtworkUrl,
+  lyricDir, PALETTES, paletteFor, contrastInk,
   countdownSeconds, countdownBoundaryMs,
   backingRenderInfo, BACKING_STAMP_ROTATE_DEG, BACKING_STAMP_POP_MS,
   heldStretch, heldStretchMarginEm, HELD_STRETCH_CAP,
@@ -23,8 +24,13 @@ import {
 } from '../assets/js/scenes.js';
 import { readFileSync } from 'node:fs';
 import {
-  TrackController, createPoller, isTrackEnded, createWorkerTimers,
-  pollIntervalFor, shouldShowSplash, SPLASH_MS, shouldShowEnded,
+  normalizeCompanionSnapshot, companionUri, friendlySource,
+  companionNowPlaying, companionSetPlaying,
+} from '../assets/js/companion.js';
+import { createServer } from 'node:http';
+import {
+  TrackController, createPoller, createWorkerTimers,
+  pollIntervalFor, shouldShowSplash, SPLASH_MS, shouldShowWaiting,
 } from '../assets/js/track-controller.js';
 
 let passed = 0;
@@ -467,10 +473,13 @@ check('tanpa lead: posisi lirik = mentah + kalibrasi, you->too terjaga penuh', (
   assert.equal(LYRIC_LEAD_MS, 0);
   assert.equal(lyricPositionMs(10000), 10000);
   assert.equal(lyricPositionMs(10000, -300), 9700); // hanya kalibrasi
-  // Countdown intro dan screen lagu habis memakai posisi mentah.
+  // Countdown intro memakai posisi mentah. Tanpa screen lagu habis
+  // (dihapus 2026-12-27): posisi mencapai durasi = screen menunggu.
   assert.equal(countdownSeconds(160000, 149999), 11);
-  assert.equal(isTrackEnded({ positionMs: 230900, durationMs: 231000, playing: true }), false);
-  assert.equal(isTrackEnded({ positionMs: 231000, durationMs: 231000, playing: true }), true);
+  const prayer = { uri: 'u', durationMs: 231000 };
+  assert.equal(shouldShowWaiting({ currentTrack: prayer, positionMs: 230900, clockUri: 'u' }), false);
+  assert.equal(shouldShowWaiting({ currentTrack: prayer, positionMs: 231000, clockUri: 'u' }), true);
+  assert.equal(shouldShowWaiting({ currentTrack: null, positionMs: 0 }), true);
   // Kata ditahan: highlight pindah pada start too + margin penuh,
   // tidak lebih awal (tidak ada lead yang memajukan).
   const lines = prepareLines([{
@@ -620,17 +629,24 @@ await (async () => {
   console.log('ok - fetchLyrics judul bersih + skala sped-up');
 })();
 
-check('empat belas scene brutalism + palet kontras terbaca', () => {
-  assert.equal(SCENE_NAMES.length, 14);
-  assert.deepEqual(SCENE_NAMES, ['tunggal', 'marquee', 'koran', 'duet',
-    'karaoke', 'vinyl', 'inisial', 'typewriter', 'terowongan', 'ghost',
-    'dinding', 'stiker', 'gradien', 'tumpuk']);
-  // Rotasi per baris adil: 14 baris berurutan = semua scene kebagian,
-  // seed berapa pun.
-  for (const seed of [0, 3, 13]) {
-    const seen = new Set(Array.from({ length: 14 },
-      (_, i) => SCENE_NAMES[(i + seed) % SCENE_NAMES.length]));
-    assert.equal(seen.size, 14);
+check('tiga puluh dua style brutalism + palet kontras terbaca', () => {
+  assert.equal(SCENE_NAMES.length, 32);
+  assert.equal(new Set(SCENE_NAMES).size, 32);
+  // 14 scene lama tetap ada, 18 style baru original ikut rotasi.
+  for (const lama of ['tunggal', 'marquee', 'koran', 'duet', 'karaoke',
+    'vinyl', 'inisial', 'typewriter', 'terowongan', 'ghost', 'dinding',
+    'stiker', 'gradien', 'tumpuk']) assert.ok(SCENE_NAMES.includes(lama), lama);
+  for (const baru of ['raksasa', 'stabilo', 'storyboard', 'iris',
+    'konstelasi', 'hentak', 'putar', 'mosaik', 'poster', 'engsel',
+    'lensa', 'pental', 'editorial', 'arkade', 'gugur', 'vertikal',
+    'duetwarna', 'gelombang']) assert.ok(SCENE_NAMES.includes(baru), baru);
+  for (const name of SCENE_NAMES) assert.ok(SCENE_LABELS[name], name);
+  // Rotasi per baris adil: 32 baris berurutan = semua style kebagian
+  // tepat sekali, seed berapa pun.
+  for (const seed of [0, 3, 13, 31]) {
+    const seen = new Set(Array.from({ length: 32 },
+      (_, i) => sceneForLine(i, seed)));
+    assert.equal(seen.size, 32);
   }
   for (const p of PALETTES) {
     assert.ok(p.accents.length >= 3);
@@ -640,6 +656,40 @@ check('empat belas scene brutalism + palet kontras terbaca', () => {
   assert.equal(paletteFor(8, 0), PALETTES[0]);
   assert.equal(contrastInk('#ffe600'), '#0a0a0a');
   assert.equal(contrastInk('#0018d8'), '#ffffff');
+});
+
+
+check('edge glow + wallpaper bergerak + aksara luas (upgrade 2026-12-27)', () => {
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const scenesSrc = readFileSync(new URL('../assets/js/scenes.js', import.meta.url), 'utf8');
+  // Lapisan wallpaper + tepi menyala ada, CSS saja, tanpa canvas.
+  assert.ok(css.includes('.wallpaper') && css.includes('.edge-glow'));
+  assert.ok(css.includes('--line-progress') && css.includes('--glow'));
+  assert.ok(css.includes('box-shadow') && css.includes('inset'));
+  assert.ok(!scenesSrc.includes("createElement('canvas')"), 'tanpa canvas berat');
+  assert.ok(scenesSrc.includes("root.style.setProperty('--glow', accent)"),
+    'glow berganti tepat saat kata aktif berganti');
+  // Font stack aksara luas + arah RTL.
+  for (const f of ['Noto Sans Arabic', 'Noto Sans Hebrew', 'Noto Sans Thai',
+    'Noto Sans Devanagari', 'Noto Sans CJK', 'Noto Sans KR']) {
+    assert.ok(css.includes(f), f);
+  }
+  assert.ok(scenesSrc.includes("setAttribute('dir', 'auto')"));
+  assert.equal(lyricDir('مرحبا بالعالم'), 'rtl');
+  assert.equal(lyricDir('שלום עולם'), 'rtl');
+  assert.equal(lyricDir('halo dunia'), 'ltr');
+  assert.equal(lyricDir('こんにちは'), 'ltr');
+  // Progres baris wallpaper 0..1 mengikuti baris, bukan acak.
+  const line = { startMs: 10000, sungEndMs: 14000 };
+  assert.equal(lineProgress(line, 9000), 0);
+  assert.equal(lineProgress(line, 12000), 0.5);
+  assert.equal(lineProgress(line, 15000), 1);
+  // Artwork hanya https.
+  assert.equal(safeArtworkUrl('https://i.scdn.co/image/x'), 'https://i.scdn.co/image/x');
+  assert.equal(safeArtworkUrl('http://evil.example/x'), null);
+  assert.equal(safeArtworkUrl(null), null);
+  // Reduced-motion meredakan glow/wallpaper.
+  assert.ok(css.includes('.edge-glow { opacity: 0.35; }'));
 });
 
 // --- Word-sync degenerat (kasus asli ABBA "Lay All Your Love On Me") ---
@@ -1012,88 +1062,50 @@ await (async () => {
     passed++; console.log('ok - poller anti tumpang-tindih + tahan error');
   }
 
-  // 6) Lagu habis: posisi mencapai durasi -> screen penutup; pause di
-  //    tengah bukan lagu habis; histeresis tidak berkedip di ujung.
+  // 6) Tanpa screen lagu habis (dihapus 2026-12-27 "hapus screen
+  //    ini"): posisi mencapai/melewati durasi, pause di ujung, dan
+  //    snapshot kosong sesudah akhir semuanya screen menunggu —
+  //    tidak ada state ended/SELESAI di controller.
   {
-    assert.equal(isTrackEnded({ positionMs: 256000, durationMs: 256000, playing: true }), true);
-    assert.equal(isTrackEnded({ positionMs: 255000, durationMs: 256000, playing: true }), false);
-    assert.equal(isTrackEnded({ positionMs: 50000, durationMs: 256000, playing: false }), false);
     const ctrl = new TrackController({ fetchLyricsFn: async (t) => lyricFor(t.name) });
-    ctrl.handleSnapshot({ ...bib, progressMs: 255500, isPlaying: true });
+    ctrl.handleSnapshot({ ...bib, progressMs: 256000, isPlaying: true });
     await tick(); await tick();
-    assert.equal(ctrl.endedTrack, null); // belum habis
-    ctrl.notePlayback(256000, true); // posisi mencapai durasi
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
-    assert.equal(ctrl.endedTrack.artist, 'AC/DC');
-    ctrl.notePlayback(255200, true); // koreksi drift kecil: tidak berkedip
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
-    passed++; console.log('ok - lagu habis saat posisi mencapai durasi');
+    assert.equal('endedTrack' in ctrl, false);
+    assert.equal(shouldShowWaiting({
+      currentTrack: ctrl.currentTrack, positionMs: 256000, clockUri: bib.uri,
+    }), true);
+    assert.equal(shouldShowWaiting({
+      currentTrack: ctrl.currentTrack, positionMs: 300000, clockUri: bib.uri,
+    }), true); // melewati durasi: tetap menunggu, bukan SELESAI
+    // Pause di tengah lagu bukan menunggu; lirik tetap tampil.
+    assert.equal(shouldShowWaiting({
+      currentTrack: ctrl.currentTrack, positionMs: 50000, clockUri: bib.uri,
+    }), false);
+    // Seek mundur/replay: posisi < durasi, lirik kembali sendiri.
+    assert.equal(shouldShowWaiting({
+      currentTrack: ctrl.currentTrack, positionMs: 3000, clockUri: bib.uri,
+    }), false);
+    // Posisi clock lagu lain tidak membuat lagu tampil menunggu.
+    assert.equal(shouldShowWaiting({
+      currentTrack: ctrl.currentTrack, positionMs: 256000, clockUri: 'spotify:track:lain',
+    }), false);
+    passed++; console.log('ok - lagu habis = screen menunggu, tanpa screen SELESAI');
   }
 
-  // 7) Playback berhenti di akhir (pause di ujung) -> screen penutup;
-  //    pause di tengah tidak memicu.
+  // 7) Snapshot kosong sesudah akhir / di tengah: sama-sama menunggu,
+  //    identitas reset, lagu berikutnya langsung mengganti.
   {
     const ctrl = new TrackController({ fetchLyricsFn: async (t) => lyricFor(t.name) });
-    ctrl.handleSnapshot(dindaPaused); // pause 43743/211000: tengah lagu
+    ctrl.handleSnapshot({ ...bib, progressMs: 254900, isPlaying: true });
     await tick(); await tick();
-    assert.equal(ctrl.endedTrack, null);
-    ctrl.handleSnapshot({ ...dindaPaused, progressMs: 210800, isPlaying: false });
-    assert.equal(ctrl.endedTrack.name, 'Dinda');
-    // Spotify mereset progress ke 0 saat antrean selesai: screen
-    // penutup tetap tampil, bukan kembali ke lirik/pesan kosong.
-    ctrl.handleSnapshot({ ...dindaPaused, progressMs: 0, isPlaying: false });
-    assert.equal(ctrl.endedTrack.name, 'Dinda');
-    passed++; console.log('ok - berhenti di akhir memicu screen penutup, pause tengah tidak');
-  }
-
-  // 8) Snapshot kosong sesudah lagu selesai -> screen penutup tetap;
-  //    snapshot kosong di tengah lagu -> bukan lagu habis.
-  {
-    const ctrl = new TrackController({ fetchLyricsFn: async (t) => lyricFor(t.name) });
-    ctrl.handleSnapshot({ ...bib, progressMs: 254800, isPlaying: true });
-    await tick(); await tick();
-    ctrl.notePlayback(254900, true); // 1,1 dtk sebelum habis, masih playing
-    assert.equal(ctrl.endedTrack, null);
-    assert.equal(ctrl.handleNoTrack(), true); // 204 sesudah selesai
+    assert.equal(ctrl.handleNoTrack(), true);
     assert.equal(ctrl.currentTrack, null);
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
-    assert.equal(ctrl.handleNoTrack(), false); // kosong lagi: tetap tampil
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
-
-    const mid = new TrackController({ fetchLyricsFn: async (t) => lyricFor(t.name) });
-    mid.handleSnapshot(bib); // playing di 50000/256000
-    await tick(); await tick();
-    mid.notePlayback(51000, true);
-    mid.handleNoTrack(); // Spotify dihentikan di tengah lagu
-    assert.equal(mid.endedTrack, null);
-    passed++; console.log('ok - snapshot kosong sesudah selesai mempertahankan screen penutup');
-  }
-
-  // 9) Lagu berikutnya mulai -> screen penutup langsung lepas ke lirik
-  //    lagu baru; replay/seek mundur lagu yang sama -> kembali lirik.
-  {
-    const ctrl = new TrackController({
-      fetchLyricsFn: async (t) => lyricFor(t.name === 'Dinda' ? 'Apa kabar Dinda' : 'Back in black'),
-    });
-    ctrl.handleSnapshot({ ...bib, progressMs: 256000, isPlaying: false });
-    await tick(); await tick();
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
+    assert.equal(shouldShowWaiting({ currentTrack: ctrl.currentTrack, positionMs: 0 }), true);
     assert.equal(ctrl.handleSnapshot(dindaPaused), true); // lagu berikutnya
-    assert.equal(ctrl.endedTrack, null);
     await tick(); await tick();
-    assert.equal(ctrl.currentLines[0].text, 'Apa kabar Dinda');
-
-    // Replay lagu yang sama dari screen penutup.
-    ctrl.handleSnapshot({ ...dindaPaused, progressMs: 211000, isPlaying: false });
-    assert.equal(ctrl.endedTrack.name, 'Dinda');
-    ctrl.notePlayback(3000, true); // diputar lagi dari awal
-    assert.equal(ctrl.endedTrack, null);
-    // Seek mundur saat pause juga kembali ke lirik.
-    ctrl.handleSnapshot({ ...dindaPaused, progressMs: 210900, isPlaying: false });
-    assert.equal(ctrl.endedTrack.name, 'Dinda');
-    ctrl.handleSnapshot({ ...dindaPaused, progressMs: 120000, isPlaying: false });
-    assert.equal(ctrl.endedTrack, null);
-    passed++; console.log('ok - lagu berikutnya/replay/seek mundur melepas screen penutup');
+    assert.equal(ctrl.currentTrack.name, 'Dinda');
+    assert.equal(ctrl.currentLines[0].text, 'Dinda');
+    passed++; console.log('ok - snapshot kosong menunggu, lagu berikutnya langsung lirik');
   }
 
   // 10) Margin tahan diskalakan durasi kata: tempo cepat kata pendek
@@ -1293,12 +1305,9 @@ await (async () => {
     const ctrl = new TrackController({ fetchLyricsFn: async (t) => lyricFor(t.name) });
     ctrl.handleSnapshot({ ...bib, progressMs: 256000, isPlaying: false });
     await tick(); await tick();
-    assert.equal(ctrl.endedTrack.name, 'Back In Black');
     assert.equal(ctrl.handleSnapshot({ uri: null, isAd: true, nonMusic: true, isPlaying: true }), false);
-    assert.equal(ctrl.endedTrack.name, 'Back In Black'); // screen penutup tetap
-    assert.equal(ctrl.currentTrack.name, 'Back In Black');
+    assert.equal(ctrl.currentTrack.name, 'Back In Black'); // iklan tidak menimpa
     assert.equal(ctrl.handleSnapshot(dindaPaused), true); // lagu sesudah iklan
-    assert.equal(ctrl.endedTrack, null);
     await tick(); await tick();
     assert.equal(ctrl.currentLines[0].text, 'Dinda');
     passed++; console.log('ok - iklan tidak menimpa, lagu berikutnya mengganti');
@@ -1424,7 +1433,7 @@ check('backing: word-sync backing dibuang dari highlight, akhir utama di awal ba
 });
 
 check('backing: render-state stempel pop miring di semua scene', () => {
-  assert.equal(SCENE_NAMES.length, 14);
+  assert.equal(SCENE_NAMES.length, 32);
   assert.equal(BACKING_STAMP_ROTATE_DEG, -6);
   assert.equal(BACKING_STAMP_POP_MS, 220);
   const mixed = backingRenderInfo({ backingText: "I'm back", backingOnly: false, backingStartMs: 12600, startMs: 10000 });
@@ -1456,7 +1465,7 @@ check('backing: render-state stempel pop miring di semua scene', () => {
   // Semua cabang scene memasang stempel; update() mem-pop tepat di
   // backingStartMs (stamp-in), seek mundur menyembunyikan lagi.
   const scenes = readFileSync(new URL('../assets/js/scenes.js', import.meta.url), 'utf8');
-  assert.equal((scenes.match(/const bk = backingEl\(line/g) || []).length, 14);
+  assert.equal((scenes.match(/const bk = backingEl\(line/g) || []).length, 21); // 14 cabang lama + 7 cabang keluarga style baru
   assert.match(scenes, /posMs >= backing\.startMs/);
   assert.match(scenes, /classList\.toggle\('stamp-in', show\)/);
   assert.doesNotMatch(scenes, /BACKING_OPACITY|backing-line/);
@@ -1651,8 +1660,8 @@ check('scene baru: render-state + CSS enam scene', () => {
 });
 
 
-// --- Regresi 2026-12-25: lagu baru diputar, screen lagu habis muncul ---
-check('Baby Doll beku melewati durasi -> Love Me Not basi: tidak ended', () => {
+// --- Regresi Baby Doll/Love Me Not + tanpa screen lagu habis ---
+check('Baby Doll beku melewati durasi -> Love Me Not basi: lirik, bukan SELESAI', () => {
   const ctrl = new TrackController({ fetchLyricsFn: async () => null, setTimeout: () => 0, clearTimeout: () => {} });
   const clock = new SyncClock();
   const baby = {
@@ -1660,76 +1669,140 @@ check('Baby Doll beku melewati durasi -> Love Me Not basi: tidak ended', () => {
     artist: 'Utopia', durationMs: 208000, progressMs: 0, isPlaying: true,
   };
   const t0 = 1798182144123;
-  // Epoch Baby Doll terkunci dari snapshot beku progress 0, lalu
-  // ekstrapolasinya melewati durasi: screen lagu habis tampil.
   let snap = { ...baby, timestampMs: t0, receivedAtMs: t0 + 100000 };
   ctrl.handleSnapshot(snap); clock.ingest(snap);
-  ctrl.notePlayback(clock.positionMs(t0 + 209000), clock.playing, clock.uri);
-  assert.equal(ctrl.endedTrack.name, 'Baby Doll');
+  // Ekstrapolasi melewati durasi: screen menunggu, TIDAK ADA SELESAI.
+  assert.equal(shouldShowWaiting({
+    currentTrack: ctrl.currentTrack,
+    positionMs: clock.positionMs(t0 + 209000), clockUri: clock.uri,
+  }), true);
+  assert.equal('endedTrack' in ctrl, false);
   // Poll beku berikutnya: re-anchor provisional (perbaikan Baby Doll)
-  // melepas ended dan posisi kembali bergerak dari progress.
+  // posisi kembali bergerak dari progress, lirik tampil lagi.
   snap = { ...baby, timestampMs: t0, receivedAtMs: t0 + 219000 };
   ctrl.handleSnapshot(snap);
   const ev = clock.ingest(snap);
   assert.equal(ev.snapped, true);
-  ctrl.notePlayback(clock.positionMs(t0 + 219000), clock.playing, clock.uri);
-  assert.equal(ctrl.endedTrack, null);
+  assert.equal(shouldShowWaiting({
+    currentTrack: ctrl.currentTrack,
+    positionMs: clock.positionMs(t0 + 219000), clockUri: clock.uri,
+  }), false);
   // Lagu baru Love Me Not: snapshot pertama sangat basi (progress
-  // 13258, timestamp umur ~54,6 dtk, ekstrapolasi ~67,9 dtk).
+  // 13258, timestamp umur ~54,6 dtk, ekstrapolasi ~67,9 dtk) langsung
+  // lirik lagu baru, bukan menunggu/SELESAI.
   const love = {
     uri: 'spotify:track:1UNEuG9DYOWiikf00ayr52', name: 'Love Me Not',
     artist: 'Ravyn Lenae', durationMs: 213000, progressMs: 13258,
     isPlaying: true, timestampMs: 1798183142384, receivedAtMs: 1798183197031,
   };
   assert.equal(ctrl.handleSnapshot(love), true);
-  assert.equal(ctrl.endedTrack, null); // lepas seketika saat URI ganti
   clock.ingest(love);
   const pos = clock.positionMs(love.receivedAtMs);
   assert.ok(Math.abs(pos - 67905) < 100, `posisi ${pos}`);
-  ctrl.notePlayback(pos, clock.playing, clock.uri);
-  assert.equal(ctrl.endedTrack, null);
   assert.equal(ctrl.currentTrack.name, 'Love Me Not');
-  // Posisi clock lagu lama tidak boleh menetapkan ended lagu baru.
-  ctrl.notePlayback(213000, true, baby.uri);
-  assert.equal(ctrl.endedTrack, null);
-  // Render: ended lama tidak menang atas lagu baru / splash lagu baru.
-  const oldEnded = { uri: baby.uri, name: 'Baby Doll', artist: 'Utopia' };
-  assert.equal(shouldShowEnded({
-    endedTrack: oldEnded, currentTrack: ctrl.currentTrack,
-    clockUri: love.uri, splashUri: love.uri,
+  assert.equal(shouldShowWaiting({
+    currentTrack: ctrl.currentTrack, positionMs: pos, clockUri: clock.uri,
   }), false);
-  assert.equal(shouldShowEnded({
-    endedTrack: oldEnded, currentTrack: null, clockUri: love.uri,
-  }), false);
-  assert.equal(shouldShowEnded({
-    endedTrack: oldEnded, currentTrack: null, clockUri: null,
-  }), true); // antrean selesai: screen penutup tetap tampil
 });
 
-check('lagu baru progress 0 tidak ended; ended asli tetap; replay lepas; pause tengah aman', () => {
-  const ctrl = new TrackController({ fetchLyricsFn: async () => null, setTimeout: () => 0, clearTimeout: () => {} });
-  const a = {
-    uri: 'spotify:track:a', name: 'A', artist: 'X', durationMs: 200000,
-    progressMs: 200000, isPlaying: false, timestampMs: 1000, receivedAtMs: 1000,
-  };
-  ctrl.handleSnapshot(a); // pause persis di ujung = habis sebenarnya
-  assert.equal(ctrl.endedTrack.name, 'A');
-  const b = {
-    uri: 'spotify:track:b', name: 'B', artist: 'Y', durationMs: 180000,
-    progressMs: 0, isPlaying: true, timestampMs: 2000, receivedAtMs: 2000,
-  };
-  ctrl.handleSnapshot(b); // lagu baru dari awal
-  assert.equal(ctrl.endedTrack, null);
-  ctrl.notePlayback(90000, false, b.uri); // pause tengah lagu
-  assert.equal(ctrl.endedTrack, null);
-  ctrl.notePlayback(180000, true, b.uri); // mencapai akhir sebenarnya
-  assert.equal(ctrl.endedTrack.name, 'B');
-  ctrl.notePlayback(3000, true, b.uri); // replay dari awal
-  assert.equal(ctrl.endedTrack, null);
-  ctrl.notePlayback(179500, false, b.uri); // berhenti di ujung
-  assert.equal(ctrl.endedTrack.name, 'B');
-  ctrl.notePlayback(120000, false, b.uri); // seek mundur saat pause
-  assert.equal(ctrl.endedTrack, null);
+check('tidak ada screen SELESAI di frontend: grep scenes/app/css bersih', () => {
+  const scenes = readFileSync(new URL('../assets/js/scenes.js', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../assets/js/app.js', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../assets/css/style.css', import.meta.url), 'utf8');
+  const ctrl = readFileSync(new URL('../assets/js/track-controller.js', import.meta.url), 'utf8');
+  for (const src of [scenes, app, css, ctrl]) {
+    assert.doesNotMatch(src, /renderEnded|endedTrack|notePlayback|shouldShowEnded|scene-ended|ended-wall|ended-stamp|LAGU HABIS/);
+  }
+  assert.doesNotMatch(scenes, /SELESAI/);
+  assert.match(app, /shouldShowWaiting/);
 });
+
+// --- Mode Companion multi-app (2026-12-27) ---
+check('companion: normalisasi snapshot Spotify/Apple Music/YouTube Music/browser', () => {
+  const now = 1_700_000_100_000;
+  const spotify = normalizeCompanionSnapshot({
+    name: 'Baby Doll', artist: 'Utopia', album: 'X', durationMs: 208000,
+    progressMs: 13258, timestampMs: now - 54600, isPlaying: true,
+    sourceAppId: 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify',
+  }, now);
+  assert.equal(spotify.source, 'spotify');
+  assert.equal(spotify.name, 'Baby Doll');
+  assert.equal(spotify.progressMs, 13258);
+  assert.equal(spotify.timestampMs, now - 54600);
+  const apple = normalizeCompanionSnapshot({
+    title: 'Love Me Not', artist: 'Ravyn Lenae', durationMs: 213000,
+    progressMs: 69743, timestampMs: now, isPlaying: false,
+    sourceAppId: 'AppleInc.AppleMusicWin_nzyj5cx40ttqa!App',
+  }, now);
+  assert.equal(apple.source, 'apple-music');
+  assert.equal(apple.isPlaying, false);
+  const ytm = normalizeCompanionSnapshot({
+    name: 'Dinda', artist: 'MASDO', durationMs: 211000, progressMs: 5000,
+    timestampMs: now, isPlaying: true, source: 'youtube-music',
+    artworkUrl: 'https://i.ytimg.com/vi/x/hq.jpg',
+  }, now);
+  assert.equal(ytm.source, 'youtube-music');
+  assert.ok(ytm.artworkUrl.startsWith('https://'));
+  const chrome = normalizeCompanionSnapshot({
+    name: 'Video', artist: 'Channel', durationMs: 600000, progressMs: 1000,
+    timestampMs: now, isPlaying: true, sourceAppId: 'Chrome',
+  }, now);
+  assert.equal(chrome.source, 'chrome');
+  assert.equal(friendlySource('msedge'), 'edge');
+  assert.equal(normalizeCompanionSnapshot(null, now), null);
+  assert.equal(normalizeCompanionSnapshot({ name: '' }, now), null);
+  assert.equal(normalizeCompanionSnapshot({ isAd: true, isPlaying: true }, now).nonMusic, true);
+  assert.equal(normalizeCompanionSnapshot({
+    name: 'X', artist: 'Y', durationMs: 1000, progressMs: 0,
+    timestampMs: now, isPlaying: true, source: 'spotify',
+    artworkUrl: 'javascript:alert(1)',
+  }, now).artworkUrl, null);
+});
+
+check('companion: identitas stabil per sumber, ganti app/lagu = identitas baru', () => {
+  const a = companionUri({ source: 'spotify', name: 'Dinda', artist: 'MASDO', durationMs: 211000 });
+  const b = companionUri({ source: 'spotify', name: 'Dinda', artist: 'MASDO', durationMs: 211400 });
+  const c = companionUri({ source: 'youtube-music', name: 'Dinda', artist: 'MASDO', durationMs: 211000 });
+  const d = companionUri({ source: 'spotify', name: 'Lugu', artist: 'Celine & Nadya', durationMs: 197000 });
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+  assert.notEqual(a, d);
+  const paused = normalizeCompanionSnapshot({
+    name: 'Dinda', artist: 'MASDO', durationMs: 211000, progressMs: 60000,
+    timestampMs: 1000, isPlaying: false, source: 'spotify',
+  }, 2000);
+  assert.equal(paused.isPlaying, false);
+  assert.equal(paused.progressMs, 60000);
+});
+
+await (async () => {
+  let toggled = null;
+  const server = createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.url === '/now-playing') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({
+        name: 'Back In Black', artist: 'AC/DC', durationMs: 256000,
+        progressMs: 30000, timestampMs: Date.now(), isPlaying: true,
+        sourceAppId: 'Spotify',
+      }));
+    } else if (req.url === '/toggle') {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => { toggled = JSON.parse(body); res.end('{"ok":true}'); });
+    } else { res.statusCode = 404; res.end('{}'); }
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const snap = await companionNowPlaying(base);
+  assert.equal(snap.name, 'Back In Black');
+  assert.equal(snap.source, 'spotify');
+  assert.ok(snap.uri.startsWith('companion:spotify:'));
+  assert.equal(await companionSetPlaying(base, false), true);
+  assert.deepEqual(toggled, { play: false });
+  server.close();
+  passed++;
+  console.log('ok - companion: mock server now-playing + toggle play/pause');
+})();
 
 console.log(`\n${passed} uji lulus.`);
