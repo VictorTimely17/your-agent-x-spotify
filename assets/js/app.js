@@ -8,22 +8,42 @@ import {
 import { lineState, lyricPositionMs } from './lyrics.js';
 import {
   TrackController, createPoller, createWorkerTimers, pollIntervalFor,
-  SPLASH_MS, shouldShowSplash, shouldShowEnded,
+  SPLASH_MS, shouldShowSplash, shouldShowWaiting,
 } from './track-controller.js';
 import {
-  SCENE_NAMES, renderScene, renderInterlude, renderEnded, renderSplash,
-  renderMessage, paletteFor, countdownBoundaryMs,
+  SCENE_NAMES, sceneForLine, renderScene, renderInterlude,
+  renderSplash, renderMessage, paletteFor, countdownBoundaryMs,
 } from './scenes.js';
 import {
   beginLogin, handleCallback, isConnected, currentlyPlaying, setPlaying,
   getClientId, setClientId, redirectUri,
 } from './spotify.js';
+import {
+  COMPANION_DEFAULT_URL, companionNowPlaying, companionSetPlaying,
+  companionHealth,
+} from './companion.js';
+
+// Dua sumber lagu, satu visualizer: mode Spotify (Client ID sendiri)
+// atau mode Companion multi-app (companion lokal membaca Windows
+// Media Session: Spotify/Apple Music/browser YouTube Music/dll,
+// tanpa Client ID/Premium). Snapshot keduanya bentuknya sama.
+const LS_MODE = 'vxs-mode';
+const LS_COMPANION = 'vxs-companion-url';
+let mode = localStorage.getItem(LS_MODE) === 'companion' ? 'companion' : 'spotify';
+// App desktop membuka frontend dengan ?mode=companion.
+if (new URLSearchParams(location.search).get('mode') === 'companion') {
+  mode = 'companion';
+  localStorage.setItem(LS_MODE, mode);
+}
+let companionUrl = localStorage.getItem(LS_COMPANION) || COMPANION_DEFAULT_URL;
 
 // Tanpa lead tampilan: bila posisi tertinggal/kepagian >600 ms,
 // SyncClock langsung melompat (snap) ke baris/kata yang sedang
 // dinyanyikan; drift kecil dikoreksi halus. Margin tahan kata menjaga
 // highlight tidak loncat jauh mendahului kata yang masih ditahan.
-// Countdown intro dan deteksi lagu habis tetap posisi mentah.
+// Countdown intro tetap posisi mentah. Tanpa screen lagu habis
+// (dihapus 2026-12-27 atas permintaan pemilik): lagu habis/tidak ada
+// lagu tampil screen menunggu saja.
 // Poll adaptif (lihat pollIntervalFor): 500 ms saat playing, 350 ms
 // menjelang habis/basi/iklan, 1000 ms saat pause — pergantian lagu
 // terdeteksi tanpa harus membuka/mengaktifkan Spotify dulu.
@@ -50,8 +70,8 @@ const controller = new TrackController({
     sceneSeed = Math.floor(Math.random() * SCENE_NAMES.length);
     renderedKey = '';
     cachedLineState = null;
-    // Transisi pergantian lagu: splash judul+artis ~1,2 dtk (termasuk
-    // dari screen lagu habis), dilewati render bila baris pertama
+    // Transisi pergantian lagu: splash judul+artis ~1,2 dtk, dilewati
+    // render bila baris pertama
     // sudah mulai supaya tidak menunda lirik.
     splashUri = snap && snap.uri;
     splashUntilMs = performance.now() + SPLASH_MS;
@@ -99,7 +119,8 @@ async function togglePlay() {
   refreshPlayIcon();
   showPlayButton();
   try {
-    await setPlaying(target);
+    if (mode === 'companion') await companionSetPlaying(companionUrl, target);
+    else await setPlaying(target);
     setTimeout(() => poller.triggerNow(), 350); // konfirmasi state asli
   } catch (err) {
     optimisticPlaying = null;
@@ -135,7 +156,7 @@ function calibrationOffset(uri) {
 function calibrateNow() {
   const track = controller.currentTrack;
   const lines = controller.currentLines;
-  if (!track || !lines || controller.endedTrack) return;
+  if (!track || !lines) return;
   const rawPos = clock.positionMs(Date.now());
   const starts = lines.map(l => l.startMs);
   const offset = calibration.calibrate(track.uri, rawPos, starts);
@@ -148,9 +169,11 @@ function calibrateNow() {
 async function poll() {
   let snap;
   try {
-    snap = await currentlyPlaying();
+    snap = mode === 'companion'
+      ? await companionNowPlaying(companionUrl)
+      : await currentlyPlaying();
   } catch (err) {
-    if (!isConnected()) showSetup(err.message);
+    if (mode === 'companion' || !isConnected()) showSetup(err.message);
     return;
   }
   optimisticPlaying = null;
@@ -182,11 +205,9 @@ async function poll() {
     });
     clock.setClockOffset(clockOffset.offsetMs);
   }
-  // Identitas lagu diganti DULU (ended/lirik lagu lama lepas seketika
-  // saat URI berubah), baru clock menerima snapshot yang sama. Urutan
-  // sebaliknya membuka jendela render menilai posisi clock lagu baru
-  // terhadap lagu lama — atau sebaliknya — dan screen lagu habis bisa
-  // muncul untuk lagu yang baru diputar.
+  // Identitas lagu diganti DULU (lirik lagu lama lepas seketika saat
+  // URI berubah), baru clock menerima snapshot yang sama, supaya
+  // render tidak menilai posisi clock lagu baru terhadap lagu lama.
   controller.handleSnapshot(snap);
   const ev = clock.ingest(snap);
   if (ev.snapped || ev.seeked) {
@@ -243,30 +264,16 @@ function render() {
   const currentTrack = controller.currentTrack;
   const currentLines = controller.currentLines;
   const lyricsStatus = controller.lyricsStatus;
-  // Lagu habis: posisi mentah jam lagu (tanpa offset kalibrasi, supaya
-  // kalibrasi tidak memajukan/menunda akhir lagu) mencapai durasi,
-  // playback berhenti di ujung, atau snapshot kosong sesudah selesai.
-  // Screen penutup menggantikan lirik lama — tidak membeku — dan lepas
-  // sendiri saat lagu berikutnya mulai atau lagu ini di-replay/seek
-  // mundur (controller yang memutuskan, lihat track-controller.js).
-  if (currentTrack) {
-    controller.notePlayback(clock.positionMs(nowMs), clock.playing, clock.uri);
-  }
-  const ended = controller.endedTrack;
-  if (shouldShowEnded({
-    endedTrack: ended, currentTrack, clockUri: clock.uri, splashUri,
+  // Lagu habis (posisi mencapai durasi) atau tidak ada lagu: screen
+  // menunggu sederhana, tanpa screen penutup SELESAI (dihapus
+  // 2026-12-27). Seek mundur/replay membuat posisi < durasi lagi dan
+  // lirik kembali; lagu berikutnya mengganti lewat splash di bawah.
+  if (shouldShowWaiting({
+    currentTrack, positionMs: clock.positionMs(nowMs), clockUri: clock.uri,
   })) {
-    const key = 'ended:' + ended.uri;
-    if (renderedKey !== key) {
-      renderedKey = key;
-      const palette = paletteFor(5, sceneSeed);
-      document.documentElement.style.setProperty('--accent', palette.accent);
-      document.documentElement.style.setProperty('--accent-ink', palette.accentInk);
-      updateScene = renderEnded(stage, {
-        trackName: ended.name,
-        artist: ended.artist,
-        seed: sceneSeed,
-      });
+    if (renderedKey !== 'no-track') {
+      renderedKey = 'no-track';
+      updateScene = renderMessage(stage, mode === 'companion' ? 'Putar lagu di app musikmu…' : 'Putar lagu di Spotify…');
     }
     return;
   }
@@ -295,19 +302,13 @@ function render() {
           trackName: currentTrack.name,
           artist: currentTrack.artist,
           seed: sceneSeed,
+          artworkUrl: currentTrack.artworkUrl,
         });
       }
       return;
     }
     splashUri = null; // splash selesai/dilewati: masuk lirik/intro
     if (renderedKey === 'splash:' + currentTrack.uri) renderedKey = '';
-  }
-  if (!currentTrack) {
-    if (renderedKey !== 'no-track') {
-      renderedKey = 'no-track';
-      updateScene = renderMessage(stage, 'Putar lagu di Spotify…');
-    }
-    return;
   }
   if (lyricsStatus === 'loading') {
     const key = 'loading:' + currentTrack.uri;
@@ -347,6 +348,7 @@ function render() {
         nextStartMs: nextLine ? nextLine.startMs : null,
         index: nextIdx,
         seed: sceneSeed,
+        artworkUrl: currentTrack.artworkUrl,
       });
     }
     // Countdown memakai posisi mentah (+kalibrasi).
@@ -366,7 +368,7 @@ function render() {
   if (state.phase === 'empty') return;
 
   const idx = state.index;
-  const sceneName = SCENE_NAMES[(idx + sceneSeed) % SCENE_NAMES.length];
+  const sceneName = sceneForLine(idx, sceneSeed); // rotasi adil 32 style
   const key = 'line:' + currentTrack.uri + ':' + idx + ':' + sceneName;
   if (renderedKey !== key) {
     renderedKey = key;
@@ -380,6 +382,7 @@ function render() {
       nextLine: currentLines[idx + 1] || null,
       index: idx,
       seed: sceneSeed,
+      artworkUrl: currentTrack.artworkUrl,
     });
   }
   updateScene(pos);
@@ -393,6 +396,7 @@ function showSetup(message) {
   document.getElementById('redirect-uri').textContent = redirectUri();
   const input = document.getElementById('client-id');
   input.value = getClientId();
+  document.getElementById('companion-url').value = companionUrl;
   if (message) toast(message, 5000);
 }
 
@@ -406,12 +410,38 @@ function hideSetup() {
 document.getElementById('connect').addEventListener('click', async () => {
   const id = document.getElementById('client-id').value.trim();
   if (!id) { toast('Isi Client ID dulu ya.'); return; }
+  mode = 'spotify';
+  localStorage.setItem(LS_MODE, mode);
   setClientId(id);
   try { await beginLogin(); }
   catch (err) { toast(err.message); }
 });
 
+document.getElementById('connect-companion').addEventListener('click', async () => {
+  const url = document.getElementById('companion-url').value.trim() ||
+    COMPANION_DEFAULT_URL;
+  try {
+    await companionHealth(url);
+  } catch (err) {
+    toast(err.message || 'Companion tidak menjawab. Jalankan Victor Companion di laptop dulu.');
+    return;
+  }
+  mode = 'companion';
+  companionUrl = url;
+  localStorage.setItem(LS_MODE, mode);
+  localStorage.setItem(LS_COMPANION, url);
+  hideSetup();
+  poller.start();
+  requestAnimationFrame(render);
+});
+
 async function boot() {
+  if (mode === 'companion') {
+    hideSetup();
+    poller.start();
+    requestAnimationFrame(render);
+    return;
+  }
   try {
     await handleCallback();
   } catch (err) {

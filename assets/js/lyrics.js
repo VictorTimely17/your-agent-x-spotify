@@ -1035,7 +1035,7 @@ export const WORD_HOLD_MARGIN_MS = 70;
 // kata yang sedang dinyanyikan. Konstanta dipertahankan = 0 supaya
 // pemanggil lama tetap valid; posisi lirik = posisi mentah + kalibrasi
 // per lagu saja. Margin tahan kata berlaku penuh (pindah pada
-// start + margin), countdown dan deteksi lagu habis posisi mentah.
+// start + margin), countdown memakai posisi mentah.
 export const LYRIC_LEAD_MS = 0;
 export function lyricPositionMs(rawPositionMs, calibrationOffsetMs = 0) {
   return rawPositionMs + LYRIC_LEAD_MS + calibrationOffsetMs;

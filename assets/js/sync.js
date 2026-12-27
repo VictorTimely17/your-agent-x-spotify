@@ -230,7 +230,7 @@ export class SyncClock {
       : Date.now();
     // Durasi lagu lama tidak boleh terbawa ke lagu baru: clamp posisi
     // memakai durasi lagu yang salah bisa menempelkan posisi lagu baru
-    // di ujung dan memicu screen lagu habis palsu.
+    // di ujung dan memicu screen menunggu palsu.
     this.durationMs = snap.uri === this.uri
       ? (snap.durationMs || this.durationMs)
       : (snap.durationMs || 0);

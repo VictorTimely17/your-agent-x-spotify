@@ -201,6 +201,10 @@ export async function currentlyPlaying() {
     name: data.item.name,
     artist: (data.item.artists || []).map(a => a.name).join(', '),
     durationMs: data.item.duration_ms,
+    // Artwork album dari respons yang sama (tanpa request tambahan):
+    // lapisan wallpaper diburamkan di scenes.js; null bila tak ada.
+    artworkUrl: (data.item.album && Array.isArray(data.item.album.images)
+      && data.item.album.images[0] && data.item.album.images[0].url) || null,
     progressMs: data.progress_ms ?? 0,
     // timestamp = waktu server saat data diambil; berpasangan dengan
     // sentAtMs/receivedAtMs (jam client) untuk offset jam bersih.

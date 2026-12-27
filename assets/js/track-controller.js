@@ -18,45 +18,20 @@ import {
   fetchLyrics, prepareLines, shouldCacheLyrics, lyricsRetryDelayMs,
 } from './lyrics.js';
 
-// --- Lagu habis -------------------------------------------------------
-// Screen penutup khusus saat lagu selesai, bukan lirik lama membeku dan
-// bukan pesan "putar lagu". Lagu dianggap habis bila:
-// - posisi mencapai/melewati durasi selagi playing (jam lagu di-clamp
-//   di durasi, jadi kesamaan persis adalah tandanya), atau
-// - playback berhenti (pause) di ujung lagu, dalam 1 dtk terakhir, atau
-// - snapshot kosong datang sesudah posisi terakhir yang terlihat
-//   playing berada dalam 2,5 dtk terakhir (poll 1 dtk + latensi:
-//   lagu bisa selesai di antara dua poll lalu Spotify membalas 204).
-// Pause di tengah lagu BUKAN lagu habis. Screen penutup lepas lagi bila
-// posisi mundur jelas dari ujung (seek mundur / replay lagu yang sama),
-// dengan histeresis supaya koreksi drift kecil di ujung tidak membuat
-// screen berkedip. Lagu berikutnya yang mulai selalu menggantikannya
-// lewat pergantian URI biasa.
-export const PAUSED_AT_END_MS = 1000;
-export const EMPTY_AFTER_END_MS = 2500;
-export const END_CLEAR_MS = 1500;
-
-export function isTrackEnded({ positionMs, durationMs, playing }) {
-  if (!durationMs || durationMs <= 0 || !Number.isFinite(positionMs)) return false;
-  if (playing) return positionMs >= durationMs;
-  return positionMs >= durationMs - PAUSED_AT_END_MS;
-}
-
-// Screen lagu habis hanya boleh tampil untuk lagu yang memang baru
-// selesai. Laporan 2026-12-25 (sesudah perbaikan Baby Doll): lagu baru
-// diputar tapi screen lagu habis langsung muncul. Jalur pemicunya
-// adalah identitas yang tidak sinkron sesaat — posisi/epoch clock lagu
-// lama (membeku melewati durasi) dinilai terhadap lagu baru, atau
-// endedTrack lagu lama masih menang render sesudah URI berganti.
-// Jadi render wajib memeriksa identitas: ended tampil hanya bila
-// (a) lagu yang tampil adalah lagu yang habis itu sendiri, atau
-// (b) tidak ada lagu tampil DAN clock juga tidak sedang memegang lagu
-// lain yang bermain. Splash lagu baru selalu menang atas ended lama.
-export function shouldShowEnded({ endedTrack, currentTrack, clockUri, splashUri } = {}) {
-  if (!endedTrack) return false;
-  if (splashUri && splashUri !== endedTrack.uri) return false;
-  if (currentTrack) return endedTrack.uri === currentTrack.uri;
-  return !clockUri || clockUri === endedTrack.uri;
+// --- Tanpa screen lagu habis -----------------------------------------
+// Screen penutup SELESAI dihapus atas permintaan pemilik 2026-12-27
+// ("hapus screen ini"): lagu habis / tidak ada lagu cukup tampil
+// screen menunggu, lagu berikutnya langsung splash/countdown/lirik.
+// Jangan tambah lagi screen penutup tanpa diminta pemilik.
+// shouldShowWaiting: posisi lagu yang tampil sudah mencapai durasi
+// (habis beneran / pause di ujung) -> screen menunggu, bukan lirik
+// lama membeku dan bukan screen SELESAI. Seek mundur/replay membuat
+// posisi < durasi lagi sehingga lirik kembali sendiri.
+export function shouldShowWaiting({ currentTrack, positionMs, clockUri } = {}) {
+  if (!currentTrack) return true;
+  if (clockUri && clockUri !== currentTrack.uri) return false;
+  const durationMs = currentTrack.durationMs || 0;
+  return durationMs > 0 && Number.isFinite(positionMs) && positionMs >= durationMs;
 }
 
 // Interval poll adaptif: rapat saat playing (ganti lagu terdeteksi
@@ -204,39 +179,6 @@ export class TrackController {
     this.lyricsStatus = 'idle'; // idle | loading | ready | missing
     this.fetchSeq = 0;
     this.retryTimer = null;
-    // Lagu yang sudah habis dan screen penutupnya sedang tampil
-    // ({ uri, name, artist, durationMs } atau null). Tetap ada walau
-    // snapshot kosong sesudahnya mengosongkan currentTrack.
-    this.endedTrack = null;
-    this.lastPlayback = null; // { uri, positionMs, playing, durationMs }
-  }
-
-  // Catat posisi/playback terakhir lagu yang tampil (dipanggil render
-  // loop tiap frame dan dari snapshot). Mengembalikan endedTrack.
-  // uri (opsional): URI pemilik posisi ini (clock.uri). Posisi lagu
-  // LAIN tidak boleh menetapkan/melepas ended lagu yang tampil —
-  // epoch lagu lama yang membeku melewati durasi pernah membuat lagu
-  // baru langsung dianggap habis.
-  notePlayback(positionMs, playing, uri = null) {
-    const track = this.currentTrack;
-    if (!track) return this.endedTrack;
-    if (uri && uri !== track.uri) return this.endedTrack;
-    const durationMs = track.durationMs || 0;
-    this.lastPlayback = { uri: track.uri, positionMs, playing: !!playing, durationMs };
-    if (isTrackEnded({ positionMs, durationMs, playing })) {
-      this.endedTrack = {
-        uri: track.uri, name: track.name, artist: track.artist, durationMs,
-      };
-    } else if (this.endedTrack && this.endedTrack.uri === track.uri &&
-        durationMs > 0 && positionMs < durationMs - END_CLEAR_MS &&
-        (playing || positionMs > 1000)) {
-      // Seek mundur / replay lagu yang sama: kembali ke lirik.
-      // Pause persis di 0 sesudah habis bukan seek: Spotify mereset
-      // progress ke 0 saat antrean selesai, screen penutup tetap
-      // tampil sampai lagu benar-benar diputar lagi.
-      this.endedTrack = null;
-    }
-    return this.endedTrack;
   }
 
   // Snapshot kosong: tidak ada lagu. Identitas direset penuh supaya
@@ -244,25 +186,8 @@ export class TrackController {
   // diperlakukan sebagai pergantian dan lirik dimuat ulang.
   handleNoTrack() {
     const had = !!this.currentTrack;
-    // Snapshot kosong sesudah lagu selesai (204 di akhir antrean):
-    // screen penutup tetap tampil dengan judul/artis lagu itu, bukan
-    // pesan "putar lagu". Snapshot kosong di tengah lagu (Spotify
-    // ditutup/dihentikan) bukan lagu habis: screen penutup dibersihkan.
-    const last = this.lastPlayback;
-    if (this.currentTrack && !this.endedTrack && last &&
-        last.uri === this.currentTrack.uri && last.playing &&
-        last.durationMs > 0 &&
-        last.positionMs >= last.durationMs - EMPTY_AFTER_END_MS) {
-      const t = this.currentTrack;
-      this.endedTrack = {
-        uri: t.uri, name: t.name, artist: t.artist, durationMs: t.durationMs,
-      };
-    } else if (this.endedTrack &&
-        ((this.currentTrack && this.endedTrack.uri !== this.currentTrack.uri) ||
-         (last && last.uri !== this.endedTrack.uri))) {
-      // Ended milik lagu lain tidak boleh bertahan melewati transisi.
-      this.endedTrack = null;
-    }
+    // Tidak ada screen penutup: snapshot kosong = screen menunggu,
+    // identitas direset penuh supaya lagu berikutnya selalu dimuat.
     this.currentTrack = null;
     this.currentLines = null;
     this.lyricsStatus = 'idle';
@@ -275,50 +200,22 @@ export class TrackController {
   // termasuk dari keadaan kosong, termasuk saat pause).
   handleSnapshot(snap) {
     // Iklan / item non-musik (episode, unknown): jangan hapus atau
-    // timpa lagu yang tampil — screen penutup/lirik terakhir tetap,
-    // dan lagu berikutnya sesudah iklan menggantinya lewat URI baru.
+    // timpa lagu yang tampil; lagu berikutnya sesudah iklan
+    // menggantinya lewat URI baru.
     if (snap && (snap.isAd || snap.nonMusic)) return false;
     if (!snap || !snap.uri) return this.handleNoTrack();
     const changed = !this.currentTrack || this.currentTrack.uri !== snap.uri;
     if (changed) {
       // Lirik lama hilang seketika, bukan menunggu fetch lagu baru.
-      // Screen penutup lagu sebelumnya juga langsung lepas: lagu
-      // berikutnya (atau replay sesudah snapshot kosong) tampil lirik.
       this.currentTrack = snap;
       this.currentLines = null;
       this.lyricsStatus = 'loading';
-      this.endedTrack = null;
-      this.lastPlayback = null;
       this.clearT(this.retryTimer);
       this.lyricsRequestedAtMs = this.nowFn();
       this.onTrackChanged(snap);
       this.loadLyrics(snap);
     } else {
       this.currentTrack = { ...this.currentTrack, ...snap };
-    }
-    if (changed) {
-      // Snapshot pertama lagu baru TIDAK PERNAH menetapkan ended:
-      // snapshotnya bisa sangat basi (progress kecil, timestamp lama)
-      // atau ekstrapolasinya melewati durasi padahal lagu baru mulai.
-      // Ended hanya dari posisi lagu yang sama yang teramati mencapai
-      // akhir selagi lagu itu yang tampil (render/snapshot berikutnya).
-      this.lastPlayback = {
-        uri: snap.uri,
-        positionMs: Number.isFinite(snap.progressMs) ? snap.progressMs : 0,
-        playing: !!snap.isPlaying,
-        durationMs: snap.durationMs || 0,
-      };
-      // Pengecualian: snapshot pertama yang PAUSE persis di ujung
-      // adalah akhir sebenarnya (progress pause adalah posisi asli,
-      // bukan ekstrapolasi basi) — screen penutup tetap muncul.
-      if (!snap.isPlaying && Number.isFinite(snap.progressMs)) {
-        this.notePlayback(snap.progressMs, false, snap.uri);
-      }
-    } else if (Number.isFinite(snap.progressMs)) {
-      // Snapshot pause di ujung lagu = playback berhenti di akhir;
-      // snapshot seek mundur/replay melepas screen penutup. Posisi
-      // playing yang presisi dicatat render loop lewat notePlayback.
-      this.notePlayback(snap.progressMs, snap.isPlaying, snap.uri);
     }
     return changed;
   }
