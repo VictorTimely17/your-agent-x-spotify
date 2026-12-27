@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <radialGradient id="aurora" cx="30%" cy="20%" r="80%">
+      <stop offset="0%" stop-color="#ff2e88" stop-opacity="0.85"/>
+      <stop offset="55%" stop-color="#0018d8" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#0018d8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="#0018d8"/>
+  <rect width="1280" height="720" fill="url(#aurora)"/>
+  <rect x="6" y="6" width="1268" height="708" fill="none" stroke="#ffe600" stroke-width="12" opacity="0.9"/>
+  <g transform="rotate(-4 640 330)">
+    <text x="652" y="392" font-family="Arial, sans-serif" font-size="190" font-weight="900" fill="#ff2e88" text-anchor="middle">BACK</text>
+    <text x="640" y="380" font-family="Arial, sans-serif" font-size="190" font-weight="900" fill="#ffe600" text-anchor="middle">BACK</text>
+  </g>
+  <g>
+    <rect x="340" y="520" width="600" height="72" fill="#ffe600" stroke="#0a0a0a" stroke-width="6"/>
+    <text x="640" y="568" font-family="Arial, sans-serif" font-size="34" font-weight="800" fill="#0018d8" text-anchor="middle">WELL I AM BACK IN BLACK</text>
+  </g>
+  <text x="640" y="665" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#9db4ff" text-anchor="middle">Raksasa Miring 3D + edge glow + moving wallpaper</text>
+</svg>
