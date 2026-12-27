@@ -49,7 +49,7 @@ Tiga puluh dua style brutalism berwarna bergantian otomatis tiap baris lirik (se
 31. **Duet Warna** — dua warna bergantian per kata.
 32. **Gelombang** — kata naik-turun seperti gelombang.
 
-Saat intro atau jeda instrumental panjang, lirik tidak membeku redup: tampil layar hidup berisi judul lagu, countdown ke baris berikutnya, dan preview barisnya. Setiap ganti lagu ada transisi splash judul + artis lagu baru (~1,2 detik, dilewati kalau baris pertama sudah mulai). Dan saat lagu habis, ada screen penutup khusus — judul dan artis raksasa dengan stempel **SELESAI** — yang langsung berganti ke lirik begitu lagu berikutnya mulai, atau kembali ke lirik kalau kamu seek mundur / memutar ulang lagu yang sama.
+Saat intro atau jeda instrumental panjang, lirik tidak membeku redup: tampil layar hidup berisi judul lagu, countdown ke baris berikutnya, dan preview barisnya. Setiap ganti lagu ada transisi splash judul + artis lagu baru (~1,2 detik, dilewati kalau baris pertama sudah mulai). Saat lagu habis atau tidak ada lagu yang diputar, tampilannya cukup screen menunggu sederhana — tanpa screen penutup — dan langsung berganti ke splash/lirik begitu lagu berikutnya mulai.
 
 ## Cara pakai
 
@@ -116,7 +116,7 @@ assets/js/app.js            orkestrasi: polling, render loop, kalibrasi
 assets/js/spotify.js        auth PKCE + Spotify Web API
 assets/js/sync.js           jam epoch + kalibrasi (murni, teruji)
 assets/js/lyrics.js         LRCLIB: parse, pilih kandidat, timing kata
-assets/js/scenes.js         render 32 style + glow/wallpaper + interlude + splash + screen lagu habis
+assets/js/scenes.js         render 32 style + glow/wallpaper + interlude + splash
 assets/js/companion.js      mode Companion multi-app (normalisasi snapshot lokal)
 companion/                  server lokal Windows Media Session (multi-app)
 extension/                  extension Chrome/Edge posisi tab musik
