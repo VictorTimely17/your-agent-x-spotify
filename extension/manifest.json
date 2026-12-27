@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Your agent x Spotify — Companion",
+  "version": "1.0.0",
+  "description": "Mengirim judul, artis, dan posisi lagu dari tab musik ke Victor Companion lokal (127.0.0.1) supaya lirik visualizer sinkron. Hanya jalan di situs musik di bawah, tidak mengoleksi data lain.",
+  "host_permissions": ["http://127.0.0.1:17321/*"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://music.youtube.com/*",
+        "https://www.youtube.com/*",
+        "https://open.spotify.com/*",
+        "https://music.apple.com/*",
+        "https://soundcloud.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
