@@ -2,19 +2,19 @@
 
 # Your agent x Spotify
 
-Visualizer lirik layar penuh yang mengikuti lagu Spotify yang sedang kamu putar — tipografi kinetik raksasa gaya brutalism berwarna, kata yang sedang dinyanyikan menyala mengikuti vokal, empat belas scene bergantian otomatis dan warnanya berganti tepat pada timing kata & baris, dan tampilannya cuma lirik plus satu tombol play/pause. Tanpa mikrofon, tanpa server, tanpa build step.
+Visualizer lirik layar penuh yang mengikuti lagu Spotify yang sedang kamu putar — tipografi kinetik raksasa gaya brutalism berwarna, kata yang sedang dinyanyikan menyala mengikuti vokal, tiga puluh dua style bergantian otomatis dan warnanya berganti tepat pada timing kata & baris, dan tampilannya cuma lirik plus satu tombol play/pause. Tanpa mikrofon, tanpa server, tanpa build step.
 
 ![Scene Kata Tunggal](docs/screenshots/tunggal.svg)
 
-| Dinding Koran ber-stabilo | Terowongan |
+| Dinding Koran ber-stabilo | Raksasa Miring 3D + edge glow |
 | --- | --- |
-| ![Scene Dinding Koran](docs/screenshots/koran.svg) | ![Scene Terowongan](docs/screenshots/terowongan.svg) |
+| ![Scene Dinding Koran](docs/screenshots/koran.svg) | ![Style Raksasa Miring 3D](docs/screenshots/raksasa.svg) |
 
 > Gambar di atas adalah ilustrasi SVG dari scene aslinya.
 
 ## Scene
 
-Empat belas scene brutalism berwarna bergantian otomatis tiap baris lirik (semua kebagian adil dalam putaran 14 baris) — warna bertabrakan memenuhi layar (biru elektrik/kuning neon, magenta, merah, hijau asam, putih), border tebal, bayangan keras, sudut siku. Warna dan scene berganti **snap tepat pada timing** kata dan baris; kata yang ditahan vokal huruf terakhirnya memanjang mengikuti durasi tahan dan highlight-nya tidak loncat duluan ke kata berikutnya. Suara kedua/backing vocal yang di lirik tertulis dalam kurung (mis. "(I'm back)" di Back In Black) tampil sebagai stempel pop miring brutalist di pojok bawah saat sahutannya mulai dinyanyikan, jadi tidak berebut highlight dengan vokal utama.
+Tiga puluh dua style brutalism berwarna bergantian otomatis tiap baris lirik (semua kebagian adil dalam putaran 32 baris). Tepi layar menyala mengikuti warna kata yang sedang dinyanyikan (edge glow), dan di belakang lirik ada lapisan wallpaper bergerak — aurora warna palet atau artwork album yang diburamkan — yang bergeser mengikuti progres baris. Lirik aksara non-Latin (Arab RTL, Ibrani, Thai, CJK, Korea, Devanagari) tampil dengan font sistem yang sesuai aksaranya. — warna bertabrakan memenuhi layar (biru elektrik/kuning neon, magenta, merah, hijau asam, putih), border tebal, bayangan keras, sudut siku. Warna dan scene berganti **snap tepat pada timing** kata dan baris; kata yang ditahan vokal huruf terakhirnya memanjang mengikuti durasi tahan dan highlight-nya tidak loncat duluan ke kata berikutnya. Suara kedua/backing vocal yang di lirik tertulis dalam kurung (mis. "(I'm back)" di Back In Black) tampil sebagai stempel pop miring brutalist di pojok bawah saat sahutannya mulai dinyanyikan, jadi tidak berebut highlight dengan vokal utama.
 
 1. **Kata Tunggal** — satu kata raksasa memenuhi layar, berganti per kata yang dinyanyikan; baris lengkapnya di strip bawah.
 2. **Dinding Koran ber-stabilo** — kolom koran putih, kata aktif distabilo warna terang.
@@ -30,6 +30,24 @@ Empat belas scene brutalism berwarna bergantian otomatis tiap baris lirik (semua
 12. **Typewriter** — monospace di kertas bergaris, kursor blok berkedip mengikuti kata aktif.
 13. **Outline Ghost** — kata raksasa garis tepi kosong, kata aktif terisi solid warna aksen.
 14. **Sticker Collage** — kata-kata stiker miring warna bergantian, kata aktif pop seperti stempel.
+15. **Raksasa Miring 3D** — kata aktif raksasa miring perspektif memenuhi layar.
+16. **Stabilo Sapu** — sapuan highlighter mengikuti progres kata yang dinyanyikan.
+17. **Papan Cerita** — panel komik sebelum/aktif/sesudah.
+18. **Iris Lingkaran** — lingkaran konsentris membuka dari tengah.
+19. **Konstelasi Bintang** — langit bintang berkelip di belakang lirik.
+20. **Hentak** — kata aktif menghentak masuk.
+21. **Putar Torsi** — baris miring berputar, kata aktif ikut memutar.
+22. **Mosaik Ubin** — kata-kata ubin warna bergantian.
+23. **Poster Lebar** — poster rata kiri raksasa bergaris aturan.
+24. **Engsel** — kata aktif berayun turun seperti engsel.
+25. **Lensa Cembung** — baris dalam lensa lingkaran, kata aktif membesar.
+26. **Pental** — kata aktif terpental balik ke tempatnya.
+27. **Editorial Serif** — tipografi majalah serif miring.
+28. **Arkade Pixel** — monospace scanline gaya arcade.
+29. **Daun Gugur** — kata miring jatuh, kata aktif tegak.
+30. **Marquee Vertikal** — kolom kata dengan strip vertikal di tepi.
+31. **Duet Warna** — dua warna bergantian per kata.
+32. **Gelombang** — kata naik-turun seperti gelombang.
 
 Saat intro atau jeda instrumental panjang, lirik tidak membeku redup: tampil layar hidup berisi judul lagu, countdown ke baris berikutnya, dan preview barisnya. Setiap ganti lagu ada transisi splash judul + artis lagu baru (~1,2 detik, dilewati kalau baris pertama sudah mulai). Dan saat lagu habis, ada screen penutup khusus — judul dan artis raksasa dengan stempel **SELESAI** — yang langsung berganti ke lirik begitu lagu berikutnya mulai, atau kembali ke lirik kalau kamu seek mundur / memutar ulang lagu yang sama.
 
@@ -47,6 +65,18 @@ Kamu butuh aplikasi Spotify Developer milikmu sendiri (gratis) supaya halaman in
 3. Salin **Client ID** aplikasinya.
 4. Buka halaman visualizer, tempel Client ID, klik **Hubungkan ke Spotify**, setujui izinnya.
 5. Putar lagu di Spotify (device mana pun di akunmu). Lirik muncul mengikuti lagu; ganti lagu, lirik lama langsung diganti lirik lagu baru.
+
+## Multi-app & app desktop (tanpa Premium)
+
+Selain mode Spotify di atas, visualizer punya **mode Companion**:
+jalankan companion lokal di laptop Windows (`companion/`) atau app
+desktop-nya (`desktop/`), lalu lirik mengikuti lagu dari app apa
+pun — Spotify, Apple Music, YouTube Music di browser, dan app lain
+yang muncul di panel volume Windows. Extension browser
+(`extension/`) mengirim posisi persis dari tab musik. Tanpa Client
+ID, tanpa Premium. Target akhirnya app desktop Windows dengan mode
+wallpaper transparan click-through + tray; peta tahapannya di
+[docs/DESKTOP-ROADMAP.md](docs/DESKTOP-ROADMAP.md).
 
 Catatan:
 
@@ -81,12 +111,17 @@ Detail keputusan dan alasannya ada di [CLAUDE.md](CLAUDE.md) — file itu juga b
 
 ```
 index.html                  halaman + layar setup awal
-assets/css/style.css        brutalism berwarna, empat belas scene
+assets/css/style.css        brutalism berwarna, 32 style + edge glow + wallpaper
 assets/js/app.js            orkestrasi: polling, render loop, kalibrasi
 assets/js/spotify.js        auth PKCE + Spotify Web API
 assets/js/sync.js           jam epoch + kalibrasi (murni, teruji)
 assets/js/lyrics.js         LRCLIB: parse, pilih kandidat, timing kata
-assets/js/scenes.js         render empat belas scene + interlude + splash ganti lagu + screen lagu habis
+assets/js/scenes.js         render 32 style + glow/wallpaper + interlude + splash + screen lagu habis
+assets/js/companion.js      mode Companion multi-app (normalisasi snapshot lokal)
+companion/                  server lokal Windows Media Session (multi-app)
+extension/                  extension Chrome/Edge posisi tab musik
+desktop/                    app desktop Windows (WPF + WebView2, click-through + tray)
+docs/DESKTOP-ROADMAP.md     roadmap app desktop tahap demi tahap
 tests/run-tests.mjs         uji logika: node tests/run-tests.mjs
 docs/screenshots/           ilustrasi scene untuk README
 ```

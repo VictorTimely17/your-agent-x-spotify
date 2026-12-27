@@ -34,7 +34,13 @@
     <label for="client-id">Spotify Client ID</label>
     <input id="client-id" type="text" autocomplete="off" spellcheck="false" placeholder="mis. 1a2b3c4d5e6f...">
     <button id="connect" type="button">Hubungkan ke Spotify</button>
-    <p class="hint">Client ID dan token hanya disimpan di browser perangkat ini (localStorage). Tidak ada server, tidak ada mikrofon, tidak ada yang diunggah ke mana pun. Kontrol play/pause butuh Spotify Premium; membaca lagu yang diputar bisa dengan akun gratis.</p>
+    <hr>
+    <h2>Atau mode Companion (multi-app, tanpa Premium)</h2>
+    <p>Jalankan <strong>Victor Companion</strong> di laptop Windows-mu (folder <code>companion/</code> di repo), lalu visualizer membaca lagu dari app apa pun yang sedang memutar: Spotify, Apple Music, YouTube Music di browser, dan app lain yang muncul di kontrol media Windows. Tanpa Client ID, tanpa Premium.</p>
+    <label for="companion-url">Alamat companion lokal</label>
+    <input id="companion-url" type="text" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:17321">
+    <button id="connect-companion" type="button">Hubungkan Companion</button>
+    <p class="hint">Client ID dan token hanya disimpan di browser perangkat ini (localStorage). Mode Companion hanya bicara ke localhost laptopmu sendiri. Tidak ada server luar, tidak ada mikrofon, tidak ada yang diunggah ke mana pun. Kontrol play/pause mode Spotify butuh Premium; mode Companion meneruskan play/pause ke app musiknya langsung.</p>
   </div>
 </section>
 
