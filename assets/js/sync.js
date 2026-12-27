@@ -23,8 +23,14 @@
 // atas pilihan pemilik (2026-12-25) lirik langsung LOMPAT (timeskip/
 // snap) ke baris/kata yang sedang dinyanyikan pada frame itu juga.
 // Lompatan sangat besar (>5 dtk) masih diperlakukan seek/outlier:
-// butuh dua poll sepakat sebelum epoch dipindah. Snapshot yang posisi
-// tersiratnya mustahil (di luar durasi lagu) selalu ditolak.
+// butuh dua poll sepakat sebelum epoch dipindah — KECUALI replay dari
+// ujung lagu (video pemilik 2026-12-27: lagu belum mulai sudah screen
+// menunggu, memulai satu lagu susah): posisi tampil sudah mencapai
+// durasi dan satu snapshot segar URI sama berposisi kecil adalah
+// bukti seek ke awal, jadi waiting lepas pada poll itu juga, tidak
+// menunggu poll kedua yang bisa kalah oleh snapshot basi beyond-
+// duration. Snapshot yang posisi tersiratnya mustahil (di luar
+// durasi lagu) selalu ditolak.
 
 // Snapshot playing hanya basi bila MUSTAHIL secara aritmetika:
 // progress+umur melewati durasi+margin wajar, atau timestamp berada
@@ -173,6 +179,36 @@ export class SyncClock {
 
   setClockOffset(offsetMs) {
     if (Number.isFinite(offsetMs)) this.clockOffsetMs = offsetMs;
+  }
+
+  // Satu klik play/pause langsung menggerakkan/membekukan jam, tidak
+  // menunggu poll konfirmasi (countdown intro mulai pada klik itu
+  // juga). Epoch optimistic hanya tebakan lokal dari posisi terakhir:
+  // ditandai provisional supaya snapshot segar berikutnya melompatkan
+  // ke epoch sebenarnya bila selisih >600 ms. Pause di ujung lagu
+  // tetap di durasi (waiting), play dari ujung tidak mengarang
+  // restart — snapshot segar progress kecil yang melepas waiting
+  // lewat jalur replay di ingest. Pemanggil membalikkan optimistic
+  // ini bila perintah playback gagal.
+  setPlayingOptimistic(play, nowMs) {
+    if (!this.uri || !Number.isFinite(nowMs)) return false;
+    if (play && !this.playing) {
+      this.playing = true;
+      this.epochMs = (nowMs + this.clockOffsetMs) - this.pausedPosMs;
+      this.provisional = true;
+      this.pendingSeekEpochMs = null;
+      this.correction = null;
+      return true;
+    }
+    if (!play && this.playing) {
+      this.pausedPosMs = this.positionMs(nowMs);
+      this.playing = false;
+      this.pendingSeekEpochMs = null;
+      this.correction = null;
+      this.provisional = false;
+      return true;
+    }
+    return false;
   }
 
   // Epoch efektif pada waktu client nowMs, termasuk koreksi drift yang
@@ -389,6 +425,23 @@ export class SyncClock {
       this.correction = null;
       this.pendingSeekEpochMs = null;
       ev.snapped = true;
+      return ev;
+    }
+    // Replay dari ujung lagu: posisi tampil sudah mencapai durasi
+    // (screen menunggu) dan snapshot segar ini berposisi di dalam
+    // lagu — itu seek ke awal/replay URI sama, bukan outlier yang
+    // perlu ditahan. Satu poll langsung melepas waiting; aturan dua
+    // poll di bawah membuat memulai lagu susah bila poll berikutnya
+    // basi beyond-duration (video pemilik 2026-12-27).
+    const dur = snap.durationMs || this.durationMs;
+    const rawPosMs = (now + this.clockOffsetMs) - this.effectiveEpochMs(now);
+    const impliedPosMs = (now + this.clockOffsetMs) - impliedEpoch;
+    if (dur > 0 && rawPosMs >= dur &&
+        impliedPosMs >= 0 && impliedPosMs < dur) {
+      this.epochMs = impliedEpoch;
+      this.correction = null;
+      this.pendingSeekEpochMs = null;
+      ev.seeked = true;
       return ev;
     }
     // Lompatan sangat besar: seek sungguhan atau poll outlier. Butuh

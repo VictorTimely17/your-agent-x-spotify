@@ -116,6 +116,12 @@ function refreshPlayIcon() {
 async function togglePlay() {
   const target = !(optimisticPlaying !== null ? optimisticPlaying : clock.playing);
   optimisticPlaying = target;
+  // Satu klik langsung menggerakkan/membekukan jam (countdown intro
+  // mulai sekarang, bukan sesudah poll konfirmasi); snapshot segar
+  // berikutnya mengoreksi epoch optimistic bila meleset.
+  clock.setPlayingOptimistic(target, Date.now());
+  renderedKey = '';
+  cachedLineState = null;
   refreshPlayIcon();
   showPlayButton();
   try {
@@ -123,9 +129,15 @@ async function togglePlay() {
     else await setPlaying(target);
     setTimeout(() => poller.triggerNow(), 350); // konfirmasi state asli
   } catch (err) {
+    // Perintah gagal: balikkan jam optimistic dan sinkron ulang dari
+    // snapshot asli secepatnya, jangan biarkan countdown jalan palsu.
+    clock.setPlayingOptimistic(!target, Date.now());
     optimisticPlaying = null;
+    renderedKey = '';
+    cachedLineState = null;
     refreshPlayIcon();
     toast(err.message);
+    poller.triggerNow();
   }
 }
 playBtn.addEventListener('click', togglePlay);
